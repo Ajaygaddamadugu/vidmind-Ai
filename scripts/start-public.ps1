@@ -5,6 +5,12 @@
 #
 # The public link changes every time the tunnel restarts. It is printed at the end and
 # saved to %LOCALAPPDATA%\VidMind\public-url.txt. Logs live in the same folder.
+#
+# Run it as often as you like (the startup task runs it every 5 minutes): if the server and
+# tunnel are healthy it does nothing; if the tunnel died (e.g. after the PC slept) it starts a
+# new one and updates the permanent link. Pass -Force to always start a fresh tunnel.
+
+param([switch]$Force)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
@@ -31,7 +37,22 @@ if (-not (Test-Health)) {
 }
 Write-Host "Server running on http://localhost:$port"
 
-# 2. Cloudflare quick tunnel (restarted each run so the saved link is always current)
+# 2. Cloudflare quick tunnel. Keep the current one if it still answers; Cloudflare drops quick
+#    tunnels after long sleeps or network loss, and cloudflared can't recover them on its own.
+$urlFile = Join-Path $logDir 'public-url.txt'
+if (-not $Force -and (Get-Process cloudflared -ErrorAction SilentlyContinue) -and (Test-Path $urlFile)) {
+  $current = (Get-Content $urlFile -Raw).Trim()
+  for ($i = 0; $i -lt 3; $i++) {   # a few tries, so a brief network blip doesn't change the link
+    try {
+      if ((Invoke-WebRequest "$current/health" -UseBasicParsing -TimeoutSec 15).StatusCode -eq 200) {
+        Write-Host "Tunnel healthy, nothing to do: $current"
+        exit 0
+      }
+    } catch { Start-Sleep -Seconds 5 }
+  }
+  Write-Host "Tunnel $current is not responding; starting a new one."
+}
+
 $cloudflared = (Get-Command cloudflared -ErrorAction SilentlyContinue).Source
 if (-not $cloudflared) { $cloudflared = 'C:\Program Files (x86)\cloudflared\cloudflared.exe' }
 $running = Get-Process cloudflared -ErrorAction SilentlyContinue
@@ -55,7 +76,7 @@ for ($i = 0; $i -lt 60 -and -not $url; $i++) {
 }
 if (-not $url) { throw "Tunnel did not start. See $tunnelLog" }
 
-Set-Content -Path (Join-Path $logDir 'public-url.txt') -Value $url -Encoding utf8
+Set-Content -Path $urlFile -Value $url -Encoding utf8
 Write-Host "PUBLIC LINK: $url"
 
 # 3. Point the permanent link (https://vidmind-ai.github.io) at the new tunnel.
@@ -64,9 +85,11 @@ Write-Host "PUBLIC LINK: $url"
 $pages = Join-Path $logDir 'pages'
 if (Test-Path (Join-Path $pages '.git')) {
   try {
+    # Sync first. This clone only ever holds url.json changes, so resetting to GitHub is safe.
+    git -C $pages fetch --quiet origin
+    git -C $pages reset --quiet --hard '@{u}'
     $json = @{ url = $url; updatedAt = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ') } | ConvertTo-Json -Compress
     [IO.File]::WriteAllText((Join-Path $pages 'url.json'), "$json`n")   # UTF-8 without BOM
-    git -C $pages pull --quiet --rebase
     git -C $pages add url.json
     git -C $pages commit --quiet -m "Update public link"
     git -C $pages push --quiet
