@@ -29,17 +29,30 @@ export function friendlyInstagramError(raw: string): HttpError {
 
 /**
  * Turns noisy yt-dlp / Python stderr into a message a user can act on.
+ * Callers log the original stderr (truncated) so the server logs keep the real cause.
+ * Order matters: e.g. the age gate also says "Sign in to confirm…", so it is checked before the bot check.
  */
 export function friendlyYoutubeError(raw: string, platform = 'YouTube'): HttpError {
-  const text = raw.toLowerCase();
-  if (text.includes('sign in to confirm') || text.includes('not a bot') || text.includes('http error 429') || text.includes('too many requests') || text.includes('failed to extract any player response')) {
-    return new HttpError(503, `${platform} is temporarily blocking requests from this server. Please try again in a few minutes.`, 'YT_BLOCKED');
-  }
+  const text = raw.toLowerCase().replace(/[‘’]/g, "'"); // YouTube uses curly apostrophes
   if (text.includes('private video')) {
     return new HttpError(400, 'This video is private, so it cannot be processed.', 'PRIVATE');
   }
-  if (text.includes('age') && (text.includes('restricted') || text.includes('confirm your age'))) {
+  if (/confirm your age|age[- ]restricted|inappropriate for some users/.test(text)) {
     return new HttpError(400, 'This video is age-restricted, so it cannot be processed.', 'AGE_RESTRICTED');
+  }
+  if (/not available in your country|not made this video available in your country|blocked it in your country|geo[- ]?restrict/.test(text)) {
+    return new HttpError(451, `This video isn't available in the region where our server runs.`, 'REGION_BLOCKED');
+  }
+  if (
+    /sign in to confirm you're not a bot|not a bot|http error 429|too many requests|failed to extract any player response|this content isn't available, try again later/.test(
+      text
+    )
+  ) {
+    return new HttpError(503, `${platform} is temporarily blocking requests from this server. Please try again in a few minutes.`, 'YT_BLOCKED');
+  }
+  if (text.includes('no video formats found')) {
+    // Usually a failed JS challenge or missing PO Token after a YouTube change, not a problem with the video.
+    return new HttpError(502, `${platform} didn't return any downloadable formats for this video right now. Please try again in a little while.`, 'YT_NO_FORMATS');
   }
   if (text.includes('members-only') || text.includes('join this channel')) {
     return new HttpError(400, 'This video is for channel members only.', 'MEMBERS_ONLY');
@@ -47,13 +60,14 @@ export function friendlyYoutubeError(raw: string, platform = 'YouTube'): HttpErr
   if (text.includes('premiere') || text.includes('live event will begin')) {
     return new HttpError(400, 'This video has not been released yet.', 'NOT_RELEASED');
   }
-  if (text.includes('http error 403') || text.includes('forbidden')) {
+  // A refused or vanished stream URL (403/404 while downloading): the download retries with an equivalent stream.
+  if (text.includes('http error 403') || text.includes('forbidden') || /unable to download video data: http error 404/.test(text)) {
     return new HttpError(502, `${platform} refused to send this stream. Please try again or pick a different quality.`, 'YT_FORBIDDEN');
   }
   if (text.includes('requested format is not available')) {
     return new HttpError(400, 'That quality is no longer available for this video. Please pick another one.', 'FORMAT_GONE');
   }
-  if (/video (is )?unavailable|not available|been removed|does not exist/.test(text)) {
+  if (/video (is )?unavailable|not available|no longer available|been removed|does not exist|has been terminated/.test(text)) {
     return new HttpError(404, 'This video is unavailable. It may have been removed or blocked in this region.', 'UNAVAILABLE');
   }
   if (text.includes('enoent') || text.includes('no module named')) {

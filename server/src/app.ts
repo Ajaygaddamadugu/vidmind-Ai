@@ -7,11 +7,13 @@ import { initDb } from './db/sqlite';
 import { errorHandler } from './middleware/errorHandler';
 import { rateLimit } from './middleware/rateLimit';
 import { startDownloadSweeper } from './services/download.service';
+import { autoUpdateYtdlp, logToolVersions, startPotProvider } from './services/ytdlp-runtime.service';
 
 import videoRouter from './routes/video.routes';
 import downloadRouter from './routes/download.routes';
 import chatRouter from './routes/chat.routes';
 import instagramRouter from './routes/instagram.routes';
+import healthRouter from './routes/health.routes';
 
 const app = express();
 app.disable('x-powered-by');
@@ -44,6 +46,7 @@ app.use('/api/videos', videoRouter);
 app.use('/api/downloads', downloadRouter);
 app.use('/api/chat', chatRouter);
 app.use('/api/instagram', instagramRouter);
+app.use('/api/health', healthRouter);
 app.use('/api', (_req, res) => res.status(404).json({ success: false, error: 'Not found' }));
 
 // In production, serve the built React app from the same origin (no CORS needed).
@@ -58,9 +61,14 @@ async function startServer() {
   try {
     await initDb();
     startDownloadSweeper();
+    startPotProvider();
     app.listen(env.PORT, () => {
       console.log(`🚀 VidMind AI server on http://localhost:${env.PORT} (${env.NODE_ENV})`);
       if (!env.NVIDIA_API_KEY) console.warn('⚠️  NVIDIA_API_KEY is not set — AI features will be unavailable.');
+      // In the background: never delays startup, and a failure only gets logged.
+      logToolVersions()
+        .then(() => autoUpdateYtdlp())
+        .catch((err) => console.warn('[ytdlp] startup checks failed:', err.message));
     });
   } catch (error) {
     console.error('Failed to start VidMind AI server:', error);

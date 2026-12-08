@@ -37,3 +37,4 @@ Thumbs.db
 
 # Browser cookies (YouTube / Instagram sessions) — as sensitive as passwords
 *cookies*.txt
+*cookies*.b64

@@ -21,3 +21,13 @@ services:
         value: "3600"
       - key: RATE_LIMIT_PER_MINUTE
         value: "40"
+      # One YouTube extraction at a time: each briefly needs ~300 MB (yt-dlp + its JS challenge solver).
+      - key: YTDLP_MAX_PROCESSES
+        value: "1"
+      # YouTube on a flagged cloud IP. Set these in the Render dashboard; never in the repo.
+      - key: YTDLP_POT_ENABLED # PO Token provider; unset = enabled, "false" turns it off
+        sync: false
+      - key: YTDLP_COOKIES_B64 # last resort: base64 of a Netscape cookies.txt (throwaway account)
+        sync: false
+      - key: YTDLP_PROXY # last resort: http://user:pass@host:port, used for YouTube only
+        sync: false

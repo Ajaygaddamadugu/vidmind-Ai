@@ -1,7 +1,7 @@
 import { env } from '../config/env';
 import { HttpError, friendlyInstagramError } from '../utils/httpError';
 import { instagramUrl } from '../utils/instagram';
-import { runPython, ytdlpBaseArgs } from './python.service';
+import { instagramYtdlpArgs, runPython } from './python.service';
 import type { AudioTrack, MediaSource, VideoMetadata, VideoQuality } from './ytdlp.service';
 
 /*
@@ -16,7 +16,7 @@ const inflight = new Map<string, Promise<VideoMetadata>>();
 const STANDARD_HEIGHTS = [2160, 1440, 1080, 720, 480, 360, 240];
 
 export function instagramSource(code: string): MediaSource {
-  return { url: instagramUrl(code), cookiesFile: env.INSTAGRAM_COOKIES_FILE, proxy: '', toError: friendlyInstagramError };
+  return { url: instagramUrl(code), ytdlpArgs: instagramYtdlpArgs, toError: friendlyInstagramError, limited: false };
 }
 
 export async function getInstagramInfo(code: string): Promise<VideoMetadata> {
@@ -40,7 +40,7 @@ async function fetchInstagramInfo(code: string): Promise<VideoMetadata> {
   const source = instagramSource(code);
   let stdout: string;
   try {
-    ({ stdout } = await runPython([...ytdlpBaseArgs({ cookiesFile: source.cookiesFile, proxy: source.proxy }), '-J', '--', source.url], 60_000));
+    ({ stdout } = await runPython([...source.ytdlpArgs(), '-J', '--', source.url], 60_000));
   } catch (err: any) {
     const raw = String(err.stderr || err.message || '');
     console.error(`[yt-dlp] instagram metadata failed for ${code}:`, raw.slice(-1500));

@@ -5,7 +5,7 @@ import ffmpegPath from 'ffmpeg-static';
 import { env } from '../config/env';
 import { canonicalUrl, thumbnailUrl } from '../utils/youtube';
 import { friendlyYoutubeError, HttpError } from '../utils/httpError';
-import { runPython, ytdlpBaseArgs } from './python.service';
+import { acquireYoutubeSlot, runYoutubeYtdlp, youtubeYtdlpArgs, ytdlpChildEnv } from './python.service';
 
 export interface VideoQuality {
   id: string;            // '1080p', '720p', ...
@@ -51,7 +51,7 @@ const TARGET_HEIGHTS: { height: number; id: string; label: string }[] = [
 export async function getVideoMetadata(videoId: string): Promise<VideoMetadata> {
   let stdout: string;
   try {
-    ({ stdout } = await runPython([...ytdlpBaseArgs(), '-J', '--', canonicalUrl(videoId)], 90_000));
+    ({ stdout } = await runYoutubeYtdlp([...youtubeYtdlpArgs(), '-J', '--', canonicalUrl(videoId)], 120_000));
   } catch (err: any) {
     const raw = String(err.stderr || err.message || '');
     console.error(`[yt-dlp] metadata failed for ${videoId}:`, raw.slice(-1500));
@@ -141,8 +141,11 @@ function parseQualities(formats: any[], duration: number): VideoQuality[] {
     // Prefer video-only streams (so the chosen audio language applies), then H.264
     // (plays in every player), then highest bitrate.
     const isMuxed = (f: any) => (f.acodec && f.acodec !== 'none' ? 1 : 0);
+    // Plain-https DASH streams are stable for the whole download; HLS (m3u8) URLs from some
+    // YouTube clients can expire or 404 between the lookup and the download.
+    const isHttps = (f: any) => (/^https?$/.test(String(f.protocol)) ? 1 : 0);
     matches.sort(
-      (a, b) => isMuxed(a) - isMuxed(b) || codecRank(b.vcodec) - codecRank(a.vcodec) || (b.tbr || 0) - (a.tbr || 0)
+      (a, b) => isMuxed(a) - isMuxed(b) || isHttps(b) - isHttps(a) || codecRank(b.vcodec) - codecRank(a.vcodec) || (b.tbr || 0) - (a.tbr || 0)
     );
     const best = matches[0];
     result.push({
@@ -183,18 +186,13 @@ const SUBTITLE_EXT = /\.(vtt|srt|ttml|srv\d|json3)$/i;
 /** Where a download comes from. The URL is always one we built, never raw user input. */
 export interface MediaSource {
   url: string;
-  cookiesFile: string;
-  proxy: string;
+  ytdlpArgs: () => string[]; // base yt-dlp flags for this platform (cookies / proxy / PO tokens)
   toError: (stderr: string) => HttpError;
+  limited: boolean; // needs a YouTube concurrency slot (runs the JS challenge solver)
 }
 
 export function youtubeSource(videoId: string): MediaSource {
-  return {
-    url: canonicalUrl(videoId),
-    cookiesFile: env.YTDLP_COOKIES_FILE,
-    proxy: env.YOUTUBE_PROXY_URL,
-    toError: (e) => friendlyYoutubeError(e),
-  };
+  return { url: canonicalUrl(videoId), ytdlpArgs: youtubeYtdlpArgs, toError: (e) => friendlyYoutubeError(e), limited: true };
 }
 
 export function downloadMedia(
@@ -206,7 +204,7 @@ export function downloadMedia(
 ): DownloadHandle {
   fs.mkdirSync(env.DOWNLOAD_DIR, { recursive: true });
 
-  const args = [...ytdlpBaseArgs({ cookiesFile: source.cookiesFile, proxy: source.proxy }), '--newline', '--no-part', '--no-mtime'];
+  const args = [...source.ytdlpArgs(), '--newline', '--no-part', '--no-mtime'];
   if (ffmpegPath) args.push('--ffmpeg-location', ffmpegPath);
   args.push('-f', formatSelector);
   if (audioOnly) {
@@ -228,74 +226,90 @@ export function downloadMedia(
   let cancelled = false;
 
   const promise = new Promise<string>((resolve, reject) => {
-    child = spawn(env.PYTHON_BIN, args, { windowsHide: true });
+    const start = (release: () => void) => {
+      if (cancelled) {
+        release();
+        return reject(new HttpError(499, 'Download cancelled', 'CANCELLED'));
+      }
+      child = spawn(env.PYTHON_BIN, args, { windowsHide: true, env: ytdlpChildEnv() });
 
-    let stderr = '';
-    let streamIndex = -1;
-    let lastFile = '';
-    let lastPercent = 0;
+      let stderr = '';
+      let streamIndex = -1;
+      let lastFile = '';
+      let lastPercent = 0;
 
-    const report = (p: DownloadProgress) => {
-      // Never move backwards — keeps the progress bar calm.
-      p.percent = Math.max(lastPercent, Math.min(99.5, p.percent));
-      lastPercent = p.percent;
-      onProgress(p);
-    };
+      const report = (p: DownloadProgress) => {
+        // Never move backwards — keeps the progress bar calm.
+        p.percent = Math.max(lastPercent, Math.min(99.5, p.percent));
+        lastPercent = p.percent;
+        onProgress(p);
+      };
 
-    let buffer = '';
-    child.stdout!.on('data', (chunk: Buffer) => {
-      buffer += chunk.toString();
-      const lines = buffer.split(/\r?\n/);
-      buffer = lines.pop() || '';
+      let buffer = '';
+      child.stdout!.on('data', (chunk: Buffer) => {
+        buffer += chunk.toString();
+        const lines = buffer.split(/\r?\n/);
+        buffer = lines.pop() || '';
 
-      for (const line of lines) {
-        if (line.startsWith(PROGRESS_PREFIX)) {
-          const [nums, filename = ''] = line.slice(PROGRESS_PREFIX.length + 1).split('|');
-          if (SUBTITLE_EXT.test(filename)) continue;
-          if (filename !== lastFile) {
-            lastFile = filename;
-            streamIndex = Math.min(streamIndex + 1, streamCount - 1);
+        for (const line of lines) {
+          if (line.startsWith(PROGRESS_PREFIX)) {
+            // Extraction (and its memory-heavy JS challenge solver) is over once bytes flow:
+            // free the slot so lookups don't wait for the whole transfer.
+            release();
+            const [nums, filename = ''] = line.slice(PROGRESS_PREFIX.length + 1).split('|');
+            if (SUBTITLE_EXT.test(filename)) continue;
+            if (filename !== lastFile) {
+              lastFile = filename;
+              streamIndex = Math.min(streamIndex + 1, streamCount - 1);
+            }
+            const [done, total, estimate, speed, eta] = nums.trim().split(' ').map((n) => (n === 'NA' ? NaN : Number(n)));
+            const size = Number.isFinite(total) ? total : estimate;
+            const fraction = Number.isFinite(size) && size > 0 ? Math.min(1, done / size) : 0;
+            // First stream (video) is ~85% of the work when there are two.
+            const weights = streamCount === 2 ? [0.85, 0.12] : [0.97];
+            const base = weights.slice(0, Math.max(0, streamIndex)).reduce((a, b) => a + b, 0);
+            report({
+              percent: (base + weights[Math.max(0, streamIndex)] * fraction) * 100,
+              speedBps: Number.isFinite(speed) ? speed : null,
+              etaSeconds: Number.isFinite(eta) ? eta : null,
+              phase: 'downloading',
+            });
+          } else if (line.includes('[Merger]')) {
+            report({ percent: 98, speedBps: null, etaSeconds: null, phase: 'merging' });
+          } else if (line.includes('[ExtractAudio]')) {
+            report({ percent: 98, speedBps: null, etaSeconds: null, phase: 'converting' });
           }
-          const [done, total, estimate, speed, eta] = nums.trim().split(' ').map((n) => (n === 'NA' ? NaN : Number(n)));
-          const size = Number.isFinite(total) ? total : estimate;
-          const fraction = Number.isFinite(size) && size > 0 ? Math.min(1, done / size) : 0;
-          // First stream (video) is ~85% of the work when there are two.
-          const weights = streamCount === 2 ? [0.85, 0.12] : [0.97];
-          const base = weights.slice(0, Math.max(0, streamIndex)).reduce((a, b) => a + b, 0);
-          report({
-            percent: (base + weights[Math.max(0, streamIndex)] * fraction) * 100,
-            speedBps: Number.isFinite(speed) ? speed : null,
-            etaSeconds: Number.isFinite(eta) ? eta : null,
-            phase: 'downloading',
-          });
-        } else if (line.includes('[Merger]')) {
-          report({ percent: 98, speedBps: null, etaSeconds: null, phase: 'merging' });
-        } else if (line.includes('[ExtractAudio]')) {
-          report({ percent: 98, speedBps: null, etaSeconds: null, phase: 'converting' });
         }
-      }
-    });
+      });
 
-    child.stderr!.on('data', (chunk: Buffer) => {
-      stderr += chunk.toString();
-      if (stderr.length > 20_000) stderr = stderr.slice(-20_000);
-    });
+      child.stderr!.on('data', (chunk: Buffer) => {
+        stderr += chunk.toString();
+        if (stderr.length > 20_000) stderr = stderr.slice(-20_000);
+      });
 
-    child.on('error', (err) => reject(source.toError(err.message)));
+      child.on('error', (err) => {
+        release();
+        reject(source.toError(err.message));
+      });
 
-    child.on('close', (code) => {
-      if (cancelled) return reject(new HttpError(499, 'Download cancelled', 'CANCELLED'));
-      if (code !== 0) {
-        console.error(`[yt-dlp] download failed (${code}):`, stderr.slice(-2000));
-        removeFilesWithPrefix(fileBase);
-        return reject(source.toError(stderr));
-      }
-      const wantedExt = audioOnly ? '.mp3' : '.mp4';
-      const files = fs.readdirSync(env.DOWNLOAD_DIR).filter((f) => f.startsWith(fileBase));
-      const finalFile = files.find((f) => f.endsWith(wantedExt)) || files.find((f) => !SUBTITLE_EXT.test(f));
-      if (!finalFile) return reject(new HttpError(500, 'Download finished but the file was not found.'));
-      resolve(path.join(env.DOWNLOAD_DIR, finalFile));
-    });
+      child.on('close', (code) => {
+        release();
+        if (cancelled) return reject(new HttpError(499, 'Download cancelled', 'CANCELLED'));
+        if (code !== 0) {
+          console.error(`[yt-dlp] download failed (${code}):`, stderr.slice(-2000));
+          removeFilesWithPrefix(fileBase);
+          return reject(source.toError(stderr));
+        }
+        const wantedExt = audioOnly ? '.mp3' : '.mp4';
+        const files = fs.readdirSync(env.DOWNLOAD_DIR).filter((f) => f.startsWith(fileBase));
+        const finalFile = files.find((f) => f.endsWith(wantedExt)) || files.find((f) => !SUBTITLE_EXT.test(f));
+        if (!finalFile) return reject(new HttpError(500, 'Download finished but the file was not found.'));
+        resolve(path.join(env.DOWNLOAD_DIR, finalFile));
+      });
+    };
+    // YouTube downloads wait for a free slot (memory guard); Instagram starts right away.
+    if (source.limited) acquireYoutubeSlot().then(start, reject);
+    else start(() => {});
   });
 
   return {

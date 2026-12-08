@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, ArrowLeft, ExternalLink, Instagram, RefreshCw } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, ExternalLink, RefreshCw } from 'lucide-react';
+import { Instagram } from './BrandIcons';
 import { api, ApiError } from '../api/client';
 import { formatTime } from '../lib/format';
 import { instagramUrl } from '../lib/instagram';

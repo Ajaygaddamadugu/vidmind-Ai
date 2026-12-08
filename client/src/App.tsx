@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Instagram, Youtube } from 'lucide-react';
+import { Instagram, Youtube } from './components/BrandIcons';
 import { LogoMark } from './components/Logo';
 import { Landing } from './components/Landing';
 import { Workspace } from './components/Workspace';

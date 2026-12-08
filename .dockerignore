@@ -12,3 +12,4 @@ server/downloads
 .vscode
 .idea
 **/*cookies*.txt
+**/*cookies*.b64

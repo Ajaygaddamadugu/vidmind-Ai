@@ -1,2 +1,5 @@
-yt-dlp[default]>=2026.10.26  # [default] includes yt-dlp-ejs, needed to solve YouTube JS challenges
+# Latest yt-dlp. The [default] extra pins the matching yt-dlp-ejs (YouTube JS challenge solver).
+yt-dlp[default]>=2026.12.6
+# PO Token provider plugin. Must match BGUTIL_VERSION in the Dockerfile (the provider server).
+bgutil-ytdlp-pot-provider==2.0.2
 youtube-transcript-api>=1.2.4,<2
