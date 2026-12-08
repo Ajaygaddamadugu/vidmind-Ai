@@ -1,6 +1,6 @@
 import { execFile } from 'child_process';
 import fs from 'fs';
-import ffmpegPath from 'ffmpeg-static';
+import { ffmpegBin, ffprobeBin } from '../utils/ffmpeg';
 import { env, isProduction } from '../config/env';
 import { hasInstagramCookies, runPython } from './python.service';
 
@@ -46,16 +46,21 @@ export async function readToolVersions(): Promise<ToolVersions> {
   return versions!;
 }
 
-let ffmpegVersion: string | null | undefined;
-function readFfmpegVersion(): Promise<string | null> {
-  if (ffmpegVersion !== undefined) return Promise.resolve(ffmpegVersion);
-  return new Promise((resolve) => {
-    if (!ffmpegPath) return resolve((ffmpegVersion = null));
-    execFile(ffmpegPath, ['-version'], { timeout: 10_000, windowsHide: true }, (err, stdout) => {
-      ffmpegVersion = err ? null : stdout.split('\n')[0].replace(/^ffmpeg version\s+/, '').split(' ')[0] || null;
-      resolve(ffmpegVersion);
-    });
-  });
+const binVersions = new Map<string, Promise<string | null>>();
+/** First line of `<bin> -version`, e.g. "ffprobe version 5.1.6-0+deb12u1 ..." -> "5.1.6-0+deb12u1". */
+function readBinVersion(bin: string | null): Promise<string | null> {
+  if (!bin) return Promise.resolve(null);
+  if (!binVersions.has(bin)) {
+    binVersions.set(
+      bin,
+      new Promise((resolve) => {
+        execFile(bin, ['-version'], { timeout: 10_000, windowsHide: true }, (err, stdout) => {
+          resolve(err ? null : stdout.split('\n')[0].replace(/^\S+ version\s+/, '').split(' ')[0] || null);
+        });
+      })
+    );
+  }
+  return binVersions.get(bin)!;
 }
 
 // ---------------------------------------------------------------------------
@@ -130,11 +135,16 @@ function memoryReport() {
 // ---------------------------------------------------------------------------
 
 export async function ytdlpHealthReport() {
-  const [v, ffmpeg] = await Promise.all([versions ?? readToolVersions(), readFfmpegVersion()]);
+  const [v, ffmpeg, ffprobe] = await Promise.all([
+    versions ?? readToolVersions(),
+    readBinVersion(ffmpegBin),
+    readBinVersion(ffprobeBin),
+  ]);
   return {
     ytdlp: { version: v.ytdlp, python: v.python, location: v.ytdlpLocation },
     autoUpdate: { enabled: env.YTDLP_AUTO_UPDATE, ...update },
-    ffmpeg: { available: !!ffmpegPath, version: ffmpeg },
+    ffmpeg: { available: !!ffmpeg, version: ffmpeg },
+    ffprobe: { available: !!ffprobe, version: ffprobe }, // needed to convert to MP3
     instagramCookies: hasInstagramCookies(), // yes/no only, never the value
     memory: memoryReport(),
   };
@@ -143,9 +153,10 @@ export async function ytdlpHealthReport() {
 /** One startup log line, so the deploy logs show exactly what's running. */
 export async function logToolVersions(prefix = 'startup'): Promise<void> {
   const v = await readToolVersions();
-  const ffmpeg = await readFfmpegVersion();
+  const [ffmpeg, ffprobe] = await Promise.all([readBinVersion(ffmpegBin), readBinVersion(ffprobeBin)]);
   console.log(
     `[ytdlp] ${prefix}: yt-dlp ${v.ytdlp ?? 'MISSING'}, ffmpeg ${ffmpeg ?? 'MISSING'}, ` +
+      `ffprobe ${ffprobe ?? 'MISSING (MP3 conversion may fail)'}, ` +
       `Instagram cookies ${hasInstagramCookies() ? 'yes' : 'no'}`
   );
 }

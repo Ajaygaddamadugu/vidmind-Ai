@@ -14,10 +14,13 @@ RUN npm run build --prefix server \
 
 # ---------- Runtime stage ----------
 FROM node:22-bookworm-slim
-# ffmpeg (merging video + audio, MP3 conversion) comes from the ffmpeg-static npm package in server/node_modules.
+# ffmpeg + ffprobe from the same Debian package: merging video + audio needs ffmpeg, and MP3 conversion
+# needs ffprobe to read the audio codec (the ffmpeg-static npm binary has no ffprobe). FFMPEG_DIR below.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends python3 python3-pip ca-certificates \
- && rm -rf /var/lib/apt/lists/*
+ && apt-get install -y --no-install-recommends python3 python3-pip ca-certificates ffmpeg \
+ && rm -rf /var/lib/apt/lists/* \
+ && ffmpeg -version | head -1 \
+ && ffprobe -version | head -1
 
 WORKDIR /app
 
@@ -40,6 +43,7 @@ RUN mkdir -p server/downloads && chown -R node:node server/downloads
 ENV NODE_ENV=production \
     PORT=8080 \
     PYTHON_BIN=python3 \
+    FFMPEG_DIR=/usr/bin \
     TRUST_PROXY=true
 
 USER node

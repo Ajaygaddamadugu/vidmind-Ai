@@ -26,6 +26,12 @@ export function friendlyInstagramError(raw: string): HttpError {
   if (text.includes('no video formats') || text.includes('there is no video in this post')) {
     return new HttpError(400, 'This post has no video. Only reels and video posts can be downloaded.', 'IG_NO_VIDEO');
   }
+  // ffmpeg / ffprobe failed after the download (MP3 conversion or merging): not Instagram's fault.
+  if (/postprocessing:|unable to obtain file audio codec|ffprobe (and ffmpeg )?not found|conversion failed/.test(text)) {
+    return /audio codec|extractaudio|mp3/.test(text)
+      ? new HttpError(500, "Couldn't convert this reel to MP3. Please try again.", 'CONVERT_FAILED')
+      : new HttpError(500, "Couldn't process this video after downloading it. Please try again.", 'CONVERT_FAILED');
+  }
   if (/rate-?limit|http error 429|too many requests/.test(text)) {
     return new HttpError(503, 'Instagram is temporarily limiting requests from this server. Please try again in a few minutes.', 'IG_RATE_LIMITED');
   }

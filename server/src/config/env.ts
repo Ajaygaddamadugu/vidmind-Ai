@@ -19,6 +19,8 @@ export const env = {
   CLIENT_DIST_DIR: path.resolve(serverRoot, process.env.CLIENT_DIST_DIR || '../client/dist'),
 
   PYTHON_BIN: process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3'),
+  // Folder containing ffmpeg AND ffprobe (the Docker image uses Debian's /usr/bin). Empty = ffmpeg-static.
+  FFMPEG_DIR: process.env.FFMPEG_DIR || '',
   // Upgrade yt-dlp from PyPI in the background at startup. Production on Linux only.
   YTDLP_AUTO_UPDATE: process.env.YTDLP_AUTO_UPDATE !== 'false',
   // Instagram often requires a logged-in session, especially from cloud IPs.

@@ -1,7 +1,7 @@
 import { spawn, ChildProcess } from 'child_process';
 import path from 'path';
 import fs from 'fs';
-import ffmpegPath from 'ffmpeg-static';
+import { ytdlpFfmpegLocation } from '../utils/ffmpeg';
 import { env } from '../config/env';
 import { HttpError } from '../utils/httpError';
 
@@ -73,7 +73,7 @@ export function downloadMedia(
   fs.mkdirSync(env.DOWNLOAD_DIR, { recursive: true });
 
   const args = [...source.ytdlpArgs(), '--newline', '--no-part', '--no-mtime'];
-  if (ffmpegPath) args.push('--ffmpeg-location', ffmpegPath);
+  if (ytdlpFfmpegLocation) args.push('--ffmpeg-location', ytdlpFfmpegLocation);
   args.push('-f', formatSelector);
   if (audioOnly) {
     args.push('-x', '--audio-format', 'mp3', '--audio-quality', '0');
