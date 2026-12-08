@@ -89,6 +89,9 @@ export function downloadMedia(
     source.url
   );
 
+  // The exact command, so the server logs show what ran (the cookies path is a temp file, never its contents).
+  console.log(`[yt-dlp] download: python ${args.join(' ')}`);
+
   const streamCount = audioOnly || !formatSelector.includes('+') ? 1 : 2;
   let child: ChildProcess | null = null;
   let cancelled = false;

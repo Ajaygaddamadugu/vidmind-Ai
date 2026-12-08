@@ -2,7 +2,8 @@ import fs from 'fs';
 import path from 'path';
 import { v4 as uuidv4 } from 'uuid';
 import { env } from '../config/env';
-import { HttpError } from '../utils/httpError';
+import { HttpError, NO_AUDIO_MESSAGE } from '../utils/httpError';
+import { hasAudioStream } from '../utils/ffmpeg';
 import { downloadMedia, DownloadHandle, MediaSource, removeFilesWithPrefix } from './ytdlp.service';
 import { getInstagramInfo, instagramSource } from './instagram.service';
 
@@ -56,20 +57,20 @@ export function publicJob(job: DownloadJob) {
 
 export async function createDownload(input: { videoId: string; qualityId: string }): Promise<DownloadJob> {
   const info = await getInstagramInfo(input.videoId);
-  const audioTrack = info.audioTracks[0];
   const audioOnly = input.qualityId === 'audio';
   const quality = info.qualities.find((q) => q.id === input.qualityId);
   if (!audioOnly && !quality) throw new HttpError(400, 'That quality is not available for this post.');
 
-  // Instagram sometimes only lists progressive MP4s; yt-dlp can still pull the audio out of those.
+  // Instagram serves video-only and audio-only DASH streams plus progressive MP4s (codecs listed as unknown).
+  // MP3: the best audio-only stream, else a combined format; never a video quality's id.
+  // MP4: the exact chosen video stream + the best audio (heights aren't used: reels are vertical, so
+  // "720p" is 720x1280), else a combined format. Every finished file is checked for audio in run().
   const formatSelector = audioOnly
-    ? audioTrack?.id || 'ba/b'
+    ? 'bestaudio/best'
     : quality!.muxed
       ? quality!.videoFormatId
-      : audioTrack
-        ? `${quality!.videoFormatId}+${audioTrack.id}`
-        : `${quality!.videoFormatId}+ba/b`;
-  const fallbackSelector = audioOnly ? 'bestaudio[ext=m4a]/bestaudio/b' : 'bv*+ba/b';
+      : `${quality!.videoFormatId}+bestaudio/best`;
+  const fallbackSelector = audioOnly ? 'bestaudio/best' : 'bestvideo+bestaudio/best';
 
   const id = uuidv4();
   const job: DownloadJob = {
@@ -173,6 +174,13 @@ async function run(job: DownloadJob) {
     }
     if (isCancelled(job)) return;
 
+    // Never hand out a silent file: Instagram sometimes leaves the audio out (e.g. for cloud IPs).
+    job.phase = 'Checking audio';
+    if ((await hasAudioStream(filePath)) === false) {
+      console.warn(`[download] ${job.id}: ${path.basename(filePath)} has no audio stream (selector "${job.formatSelector}")`);
+      throw new HttpError(502, NO_AUDIO_MESSAGE, 'IG_NO_AUDIO');
+    }
+
     const quality = job.audioOnly ? '' : ` [${job.qualityId}]`;
     job.filePath = filePath;
     job.fileName = `${safeFileName(job.title)}${quality}${path.extname(filePath)}`;
@@ -182,6 +190,8 @@ async function run(job: DownloadJob) {
     job.progress = 100;
   } catch (err: any) {
     if (isCancelled(job)) return;
+    // For MP3, "format not available" means there was no audio-only or combined stream at all.
+    if (job.audioOnly && err?.code === 'FORMAT_GONE') err = new HttpError(502, NO_AUDIO_MESSAGE, 'IG_NO_AUDIO');
     job.status = 'failed';
     job.phase = 'Failed';
     job.error = err instanceof HttpError ? err.message : 'The download failed. Please try again.';

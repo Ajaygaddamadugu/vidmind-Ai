@@ -57,6 +57,10 @@ async function fetchInstagramInfo(code: string): Promise<VideoMetadata> {
   if (info._type === 'playlist') info = (info.entries || []).find((e: any) => e?.formats?.length) || info;
 
   const formats: any[] = (info.formats || []).filter((f: any) => !f.has_drm);
+  const kind = (f: any) =>
+    f.vcodec === 'none' ? 'audio-only' : f.acodec === 'none' ? 'video-only' : f.acodec && f.vcodec ? 'combined' : 'unknown-codecs';
+  const counts = formats.reduce((acc: Record<string, number>, f) => ((acc[kind(f)] = (acc[kind(f)] || 0) + 1), acc), {});
+  console.log(`[instagram] ${code}: formats ${JSON.stringify(counts)}`);
   if (!formats.some((f) => f.vcodec !== 'none')) {
     throw new HttpError(400, 'This post has no video. Only reels and video posts can be downloaded.', 'IG_NO_VIDEO');
   }

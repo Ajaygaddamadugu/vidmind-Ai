@@ -1,3 +1,4 @@
+import { execFile } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import ffmpegStatic from 'ffmpeg-static';
@@ -22,3 +23,27 @@ export const ffprobeBin: string | null = inDir('ffprobe');
 
 /** What to pass to yt-dlp's --ffmpeg-location: the folder (so it finds ffprobe too), else the ffmpeg file. */
 export const ytdlpFfmpegLocation: string | null = inDir('ffmpeg') ? env.FFMPEG_DIR : ffmpegBin;
+
+/**
+ * Whether a media file contains at least one audio stream. Uses ffprobe when available,
+ * otherwise reads `ffmpeg -i` output. Resolves null if neither tool could tell.
+ */
+export function hasAudioStream(file: string): Promise<boolean | null> {
+  return new Promise((resolve) => {
+    if (ffprobeBin) {
+      execFile(
+        ffprobeBin,
+        ['-v', 'error', '-select_streams', 'a', '-show_entries', 'stream=codec_name', '-of', 'csv=p=0', file],
+        { timeout: 30_000, windowsHide: true },
+        (err, stdout) => resolve(err ? null : stdout.trim().length > 0)
+      );
+    } else if (ffmpegBin) {
+      // `ffmpeg -i` with no output exits non-zero but still lists the streams on stderr.
+      execFile(ffmpegBin, ['-hide_banner', '-i', file], { timeout: 30_000, windowsHide: true }, (_err, _out, stderr) =>
+        resolve(/Stream #\S+.*: Audio:/.test(stderr) ? true : /Stream #/.test(stderr) ? false : null)
+      );
+    } else {
+      resolve(null);
+    }
+  });
+}

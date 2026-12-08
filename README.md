@@ -71,11 +71,14 @@ This starts the app on port 8080 and opens a free Cloudflare quick tunnel (needs
 | `MAX_VIDEO_DURATION_SECONDS` | `9000` | 2.5 hours |
 | `DOWNLOAD_FILE_TTL_MINUTES` | `30` | Finished files are deleted after this |
 | `YTDLP_AUTO_UPDATE` | `true` | Upgrade yt-dlp in the background at startup. Production on Linux only |
-| `INSTAGRAM_COOKIES_FILE` | – | cookies.txt from a logged-in Instagram session. Instagram sometimes blocks anonymous requests from cloud servers |
+| `INSTAGRAM_COOKIES_B64` | – | Base64 of a Netscape cookies.txt from a spare Instagram account. Instagram sometimes refuses reels, or leaves out their audio, for anonymous cloud servers. Never logged |
+| `INSTAGRAM_COOKIES_FILE` | – | Same, as a file path (read-only paths such as Render's `/etc/secrets/…` are fine) |
+| `FFMPEG_DIR` | – | Folder with ffmpeg **and** ffprobe (the Docker image uses `/usr/bin`). Unset: the ffmpeg-static binary |
 | `PYTHON_BIN` | `python` / `python3` | Python that has yt-dlp installed |
 
 ## Troubleshooting
 
 - **Check the toolchain first**: `GET /api/health/ytdlp` shows the yt-dlp and ffmpeg versions and whether Instagram cookies are set (yes/no only). The server logs print the same at startup (`[ytdlp] startup: …`) and log yt-dlp's real error (`[yt-dlp] … failed`) whenever a request fails.
-- **"Instagram didn't share this post with us"**: the post is private, or Instagram is limiting anonymous requests from your server. Set `INSTAGRAM_COOKIES_FILE` (use a spare account, never your personal one).
+- **"Instagram didn't allow access to this reel"**: the post is private or login-only, or Instagram is limiting anonymous requests from your server. Set `INSTAGRAM_COOKIES_B64` (spare account, never your personal one).
+- **"Instagram didn't send this reel's audio to our server"**: Instagram returned the reel without its audio stream (the lookup log line `[instagram] <code>: formats {...}` shows no `audio-only` entry). Every download is checked for audio, so no silent files are served. Logged-in cookies (`INSTAGRAM_COOKIES_B64`) usually restore the audio.
 - **"Instagram refused to send this video"**: the download already retries once with an equivalent stream; if it keeps happening, redeploy to update yt-dlp.

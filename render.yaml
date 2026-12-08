@@ -19,3 +19,7 @@ services:
         value: "3600"
       - key: RATE_LIMIT_PER_MINUTE
         value: "40"
+      # Optional: base64 of a Netscape cookies.txt from a spare Instagram account, for reels Instagram
+      # won't serve (or serves without audio) to anonymous cloud IPs. Set in the dashboard only.
+      - key: INSTAGRAM_COOKIES_B64
+        sync: false

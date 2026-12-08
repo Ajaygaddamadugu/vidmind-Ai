@@ -5,13 +5,32 @@ export class HttpError extends Error {
   }
 }
 
+export const NO_AUDIO_MESSAGE =
+  "Instagram didn't send this reel's audio to our server, so it can't be saved with sound. Please try again later or try another reel.";
+
 /**
  * Turns noisy yt-dlp / Python stderr from an Instagram request into a message a user can act on.
  * Callers log the original stderr (truncated) so the server logs keep the real cause.
  */
 export function friendlyInstagramError(raw: string): HttpError {
-  const text = raw.toLowerCase().replace(/[‘’]/g, "'");
+  const all = raw.toLowerCase().replace(/[‘’]/g, "'");
+  // Match on yt-dlp's ERROR lines only: warnings such as "Instagram API is not granting access" also
+  // appear in runs that fail for unrelated reasons (or succeed).
+  const errorLines = all.split(/\r?\n/).filter((l) => l.includes('error'));
+  const text = errorLines.length ? errorLines.join('\n') : all;
+  // ffprobe found no audio in the downloaded file: Instagram didn't include the audio stream.
+  if (text.includes('unable to obtain file audio codec')) {
+    return new HttpError(502, NO_AUDIO_MESSAGE, 'IG_NO_AUDIO');
+  }
+  // ffmpeg failed after the download (MP3 conversion or merging): not Instagram's fault.
+  if (/postprocessing:|ffprobe (and ffmpeg )?not found|conversion failed/.test(text)) {
+    return /extractaudio|mp3/.test(text)
+      ? new HttpError(500, "Couldn't convert this reel to MP3. Please try again.", 'CONVERT_FAILED')
+      : new HttpError(500, "Couldn't process this video after downloading it. Please try again.", 'CONVERT_FAILED');
+  }
+  // Login-only post, or Instagram withholding the post from this server's IP.
   if (
+    text.includes('not granting access') ||
     text.includes('empty media response') ||
     text.includes('login required') ||
     text.includes('requested content is not available') ||
@@ -19,18 +38,12 @@ export function friendlyInstagramError(raw: string): HttpError {
   ) {
     return new HttpError(
       403,
-      "Instagram didn't share this post with us. It may be private, removed, or Instagram is limiting downloads right now. Please try again later.",
+      "Instagram didn't allow access to this reel. It may be private or restricted. Try another public reel.",
       'IG_LOGIN'
     );
   }
   if (text.includes('no video formats') || text.includes('there is no video in this post')) {
     return new HttpError(400, 'This post has no video. Only reels and video posts can be downloaded.', 'IG_NO_VIDEO');
-  }
-  // ffmpeg / ffprobe failed after the download (MP3 conversion or merging): not Instagram's fault.
-  if (/postprocessing:|unable to obtain file audio codec|ffprobe (and ffmpeg )?not found|conversion failed/.test(text)) {
-    return /audio codec|extractaudio|mp3/.test(text)
-      ? new HttpError(500, "Couldn't convert this reel to MP3. Please try again.", 'CONVERT_FAILED')
-      : new HttpError(500, "Couldn't process this video after downloading it. Please try again.", 'CONVERT_FAILED');
   }
   if (/rate-?limit|http error 429|too many requests/.test(text)) {
     return new HttpError(503, 'Instagram is temporarily limiting requests from this server. Please try again in a few minutes.', 'IG_RATE_LIMITED');

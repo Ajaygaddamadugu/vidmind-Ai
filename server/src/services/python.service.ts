@@ -34,17 +34,31 @@ export function runPython(args: string[], timeoutMs = 120_000, maxBufferMb = 50)
 // are read-only, so yt-dlp always gets a private, owner-only copy. Contents are never logged.
 let cookiesCopy: string | undefined;
 
+const looksLikeNetscapeCookies = (text: string) =>
+  /^# (Netscape )?HTTP Cookie File/m.test(text) || /^[^#\s][^\t\n]*\t(TRUE|FALSE)\t/m.test(text);
+
+/** Instagram cookies from INSTAGRAM_COOKIES_B64 (preferred) or INSTAGRAM_COOKIES_FILE; '' when not set. */
 function instagramCookiesFile(): string {
   if (cookiesCopy !== undefined) return cookiesCopy;
   cookiesCopy = '';
-  if (!env.INSTAGRAM_COOKIES_FILE) return cookiesCopy;
+  let contents: string | Buffer | null = null;
   try {
-    const file = path.join(os.tmpdir(), `vidmind_${process.pid}_instagram_cookies.txt`);
-    fs.writeFileSync(file, fs.readFileSync(env.INSTAGRAM_COOKIES_FILE), { mode: 0o600 });
-    fs.chmodSync(file, 0o600); // mode is ignored if the file already existed
-    cookiesCopy = file;
+    if (env.INSTAGRAM_COOKIES_B64) {
+      const text = Buffer.from(env.INSTAGRAM_COOKIES_B64.replace(/\s+/g, ''), 'base64').toString('utf8');
+      if (!looksLikeNetscapeCookies(text)) throw new Error('INSTAGRAM_COOKIES_B64 is not a base64 Netscape cookies.txt');
+      contents = text;
+    } else if (env.INSTAGRAM_COOKIES_FILE) {
+      contents = fs.readFileSync(env.INSTAGRAM_COOKIES_FILE);
+    }
+    if (contents) {
+      const file = path.join(os.tmpdir(), `vidmind_${process.pid}_instagram_cookies.txt`);
+      fs.writeFileSync(file, contents, { mode: 0o600 });
+      fs.chmodSync(file, 0o600); // mode is ignored if the file already existed
+      cookiesCopy = file;
+    }
   } catch (err) {
-    console.warn(`[cookies] could not read ${env.INSTAGRAM_COOKIES_FILE}, continuing without cookies:`, (err as Error).message);
+    // Message only; the cookie contents are never logged.
+    console.warn('[cookies] Instagram cookies are set but unusable, continuing without them:', (err as Error).message);
   }
   return cookiesCopy;
 }

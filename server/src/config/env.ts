@@ -23,7 +23,9 @@ export const env = {
   FFMPEG_DIR: process.env.FFMPEG_DIR || '',
   // Upgrade yt-dlp from PyPI in the background at startup. Production on Linux only.
   YTDLP_AUTO_UPDATE: process.env.YTDLP_AUTO_UPDATE !== 'false',
-  // Instagram often requires a logged-in session, especially from cloud IPs.
+  // Instagram often requires a logged-in session, especially from cloud IPs (spare account; never logged).
+  // Base64 of a Netscape cookies.txt (preferred on hosts without secret files), or a path to one.
+  INSTAGRAM_COOKIES_B64: process.env.INSTAGRAM_COOKIES_B64 || '',
   INSTAGRAM_COOKIES_FILE: process.env.INSTAGRAM_COOKIES_FILE || '',
 
   CORS_ORIGIN: (process.env.CORS_ORIGIN || '*')
