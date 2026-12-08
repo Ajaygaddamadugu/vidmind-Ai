@@ -5,8 +5,8 @@ import { instagramYtdlpArgs, runPython } from './python.service';
 import type { AudioTrack, MediaSource, VideoMetadata, VideoQuality } from './ytdlp.service';
 
 /*
- * Instagram reels are download-only: no captions, so no transcript / summary / chat.
- * Metadata is cached in memory (thumbnail URLs from Instagram's CDN expire, so it isn't persisted).
+ * Instagram reel / video post metadata and download options.
+ * Cached in memory (thumbnail URLs from Instagram's CDN expire, so it isn't persisted).
  */
 
 const CACHE_TTL_MS = 30 * 60_000;
@@ -16,7 +16,7 @@ const inflight = new Map<string, Promise<VideoMetadata>>();
 const STANDARD_HEIGHTS = [2160, 1440, 1080, 720, 480, 360, 240];
 
 export function instagramSource(code: string): MediaSource {
-  return { url: instagramUrl(code), ytdlpArgs: instagramYtdlpArgs, toError: friendlyInstagramError, limited: false };
+  return { url: instagramUrl(code), ytdlpArgs: instagramYtdlpArgs, toError: friendlyInstagramError };
 }
 
 export async function getInstagramInfo(code: string): Promise<VideoMetadata> {

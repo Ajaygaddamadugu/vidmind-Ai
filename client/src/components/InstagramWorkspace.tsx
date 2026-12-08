@@ -33,7 +33,7 @@ export function InstagramWorkspace({ code, onBack }: { code: string; onBack: () 
   useEffect(() => {
     if (video) document.title = `${video.title} · VidMind AI`;
     return () => {
-      document.title = 'VidMind AI · Download, summarize & chat with YouTube videos';
+      document.title = 'VidMind AI · Download Instagram reels as MP4 or MP3';
     };
   }, [video]);
 
@@ -111,7 +111,7 @@ export function InstagramWorkspace({ code, onBack }: { code: string; onBack: () 
         {/* Right: downloads */}
         <div className="min-w-0 md:col-span-7">
           {video ? (
-            <DownloadPanel video={video} subtitlesAvailable={false} subtitlesPending={false} source="instagram" />
+            <DownloadPanel video={video} />
           ) : (
             <div className="skeleton h-64 rounded-2xl" />
           )}

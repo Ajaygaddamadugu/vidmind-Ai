@@ -10,24 +10,12 @@ services:
     healthCheckPath: /health
     autoDeploy: true # redeploy on every push to main
     envVars:
-      - key: NVIDIA_API_KEY
-        sync: false # Render asks for this value during setup; it is never stored in the repo
       - key: NODE_ENV
         value: production
-      # Free plan = 512 MB RAM / 0.1 CPU: one download at a time, videos up to 1 hour.
+      # Free plan = 512 MB RAM / 0.1 CPU: one download at a time.
       - key: MAX_CONCURRENT_DOWNLOADS
         value: "1"
       - key: MAX_VIDEO_DURATION_SECONDS
         value: "3600"
       - key: RATE_LIMIT_PER_MINUTE
         value: "40"
-      # One YouTube extraction at a time: each briefly needs ~300 MB (yt-dlp + its JS challenge solver).
-      - key: YTDLP_MAX_PROCESSES
-        value: "1"
-      # YouTube on a flagged cloud IP. Set these in the Render dashboard; never in the repo.
-      - key: YTDLP_POT_ENABLED # PO Token provider; unset = enabled, "false" turns it off
-        sync: false
-      - key: YTDLP_COOKIES_B64 # last resort: base64 of a Netscape cookies.txt (throwaway account)
-        sync: false
-      - key: YTDLP_PROXY # last resort: http://user:pass@host:port, used for YouTube only
-        sync: false

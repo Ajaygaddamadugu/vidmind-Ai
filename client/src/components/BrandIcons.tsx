@@ -1,8 +1,8 @@
 import type { SVGProps } from 'react';
 
 /*
- * lucide-react v1 removed its brand icons. These keep the same outline style (24px grid,
- * 2px round strokes, currentColor) so they drop in where `Youtube` / `Instagram` were used.
+ * lucide-react v1 removed its brand icons. This keeps the same outline style (24px grid,
+ * 2px round strokes, currentColor) so it drops in where lucide's `Instagram` was used.
  */
 
 type IconProps = SVGProps<SVGSVGElement> & { className?: string };
@@ -19,15 +19,6 @@ const base = {
   strokeLinejoin: 'round' as const,
   'aria-hidden': true,
 };
-
-export function Youtube(props: IconProps) {
-  return (
-    <svg {...base} {...props}>
-      <path d="M2.5 17a24.12 24.12 0 0 1 0-10 2 2 0 0 1 1.4-1.4 49.56 49.56 0 0 1 16.2 0A2 2 0 0 1 21.5 7a24.12 24.12 0 0 1 0 10 2 2 0 0 1-1.4 1.4 49.55 49.55 0 0 1-16.2 0A2 2 0 0 1 2.5 17" />
-      <path d="m10 15 5-3-5-3z" />
-    </svg>
-  );
-}
 
 export function Instagram(props: IconProps) {
   return (

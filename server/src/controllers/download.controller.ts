@@ -1,25 +1,16 @@
 import { Request, Response } from 'express';
 import fs from 'fs';
-import { extractVideoId } from '../utils/youtube';
 import { isInstagramId } from '../utils/instagram';
 import { HttpError } from '../utils/httpError';
 import { cancelDownload, createDownload, getDownload, publicJob } from '../services/download.service';
 
-/** POST /api/downloads  { videoId, qualityId, audioTrackId?, embedSubtitles? } */
+/** POST /api/downloads  { videoId (Instagram shortcode), qualityId } */
 export async function startDownload(req: Request, res: Response) {
-  const { videoId: rawId, qualityId, audioTrackId, embedSubtitles, source } = req.body || {};
-  const isInstagram = source === 'instagram';
-  const videoId = isInstagram ? (isInstagramId(rawId) ? rawId : null) : extractVideoId(rawId);
-  if (!videoId) throw new HttpError(400, 'Invalid video ID.');
+  const { videoId, qualityId } = req.body || {};
+  if (!isInstagramId(videoId)) throw new HttpError(400, 'Invalid Instagram post.');
   if (typeof qualityId !== 'string' || !qualityId) throw new HttpError(400, 'Please choose a quality.');
 
-  const job = await createDownload({
-    videoId,
-    qualityId,
-    audioTrackId: typeof audioTrackId === 'string' ? audioTrackId : undefined,
-    embedSubtitles: embedSubtitles === true,
-    source: isInstagram ? 'instagram' : 'youtube',
-  });
+  const job = await createDownload({ videoId, qualityId });
   res.status(202).json({ success: true, data: publicJob(job) });
 }
 

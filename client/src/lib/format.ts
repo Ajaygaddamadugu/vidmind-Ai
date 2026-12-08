@@ -8,12 +8,6 @@ export function formatTime(totalSeconds: number): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${m}:${pad(sec)}`;
 }
 
-/** "1:15" -> 75 */
-export function parseTime(value: string): number | null {
-  const parts = value.split(':').map(Number);
-  if (parts.length < 2 || parts.length > 3 || parts.some((p) => !Number.isFinite(p))) return null;
-  return parts.reduce((acc, p) => acc * 60 + p, 0);
-}
 
 export function formatBytes(bytes: number | null | undefined): string {
   if (!bytes || bytes <= 0) return '';
@@ -33,9 +27,4 @@ export function formatEta(seconds: number | null | undefined): string {
   const m = Math.floor(seconds / 60);
   if (m < 60) return `${m} min left`;
   return `${Math.floor(m / 60)}h ${m % 60}m left`;
-}
-
-/** Strips "(auto-generated)" etc. for display: "Hindi (auto-generated)" -> "Hindi" */
-export function languageName(label: string | null | undefined): string {
-  return (label || '').replace(/\s*\(.*?\)\s*/g, '').trim() || 'original language';
 }
